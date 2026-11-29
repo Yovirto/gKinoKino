@@ -200,7 +200,7 @@ class GeckoManager(private val appContext: Context) {
             InstalledExtensionInfo(
                 id = ext.id,
                 name = meta.name ?: ext.id,
-                version = meta.version ?: "—",
+                version = meta.version.ifBlank { "—" },
                 enabled = meta.enabled,
             )
         }

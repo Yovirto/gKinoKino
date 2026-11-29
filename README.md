@@ -18,6 +18,9 @@
 ### Локально
 
 ```bash
+# При клонировании с GitHub: восстановить debug.keystore (игнорируется в .gitignore)
+base64 -d debug.keystore.base64 > debug.keystore
+
 # Опционально: скачать подписанный XPI uBlock Origin в app/src/main/assets/ublock_origin.xpi
 bash tools/update-ublock.sh
 
