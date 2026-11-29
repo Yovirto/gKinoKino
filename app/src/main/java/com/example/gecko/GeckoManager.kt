@@ -61,7 +61,13 @@ class GeckoManager(private val appContext: Context) {
                 .consoleOutput(BuildConfig.DEBUG)
                 .build()
 
-            val geckoRuntime = GeckoRuntime.create(appContext, settings)
+            val geckoRuntime = try {
+                GeckoRuntime.create(appContext, settings)
+            } catch (e: IllegalStateException) {
+                debugLog("GeckoRuntime.create failed, falling back to getDefault: ${e.message}", e)
+                GeckoRuntime.getDefault(appContext)
+            }
+
             _runtime = geckoRuntime
             _diagnostics.value = _diagnostics.value.copy(
                 runtimeInitialized = true,
@@ -80,89 +86,99 @@ class GeckoManager(private val appContext: Context) {
     }
 
     private fun ensureUBlockInstalled(geckoRuntime: GeckoRuntime, assetPresent: Boolean) {
-        val controller = geckoRuntime.webExtensionController
-        controller.promptDelegate = object : WebExtensionController.PromptDelegate {
-            override fun onInstallPromptRequest(
-                extension: WebExtension,
-                permissions: Array<out String>,
-                origins: Array<out String>,
-                dataCollectionPermissions: Array<out String>,
-            ): GeckoResult<WebExtension.PermissionPromptResponse>? {
-                val isUbo = extension.id.contains("ublock", ignoreCase = true) ||
-                    (extension.metaData.name?.contains("uBlock", ignoreCase = true) == true)
-                return if (isUbo) {
-                    GeckoResult.fromValue(
-                        WebExtension.PermissionPromptResponse(
-                            true,  // isPermissionsGranted
-                            true,  // isPrivateModeGranted
-                            false, // isTechnicalAndInteractionDataGranted
+        try {
+            val controller = geckoRuntime.webExtensionController
+            controller.promptDelegate = object : WebExtensionController.PromptDelegate {
+                override fun onInstallPromptRequest(
+                    extension: WebExtension,
+                    permissions: Array<out String>,
+                    origins: Array<out String>,
+                    dataCollectionPermissions: Array<out String>,
+                ): GeckoResult<WebExtension.PermissionPromptResponse>? {
+                    val isUbo = extension.id.contains("ublock", ignoreCase = true) ||
+                        (extension.metaData?.name?.contains("uBlock", ignoreCase = true) == true)
+                    return if (isUbo) {
+                        GeckoResult.fromValue(
+                            WebExtension.PermissionPromptResponse(
+                                true,  // isPermissionsGranted
+                                true,  // isPrivateModeGranted
+                                false, // isTechnicalAndInteractionDataGranted
+                            )
                         )
-                    )
-                } else {
-                    super.onInstallPromptRequest(
-                        extension,
-                        permissions,
-                        origins,
-                        dataCollectionPermissions,
-                    )
+                    } else {
+                        super.onInstallPromptRequest(
+                            extension,
+                            permissions,
+                            origins,
+                            dataCollectionPermissions,
+                        )
+                    }
                 }
             }
-        }
 
-        controller.list().accept(
-            { installedList ->
-                val list = installedList.orEmpty()
-                updateExtensionsList(list)
+            controller.list().accept(
+                { installedList ->
+                    try {
+                        val list = installedList.orEmpty()
+                        updateExtensionsList(list)
 
-                val existingUbo = list.firstOrNull { ext ->
-                    ext.id.equals(UBO_EXTENSION_ID, ignoreCase = true) ||
-                        ext.id.contains("ublock", ignoreCase = true)
-                }
+                        val existingUbo = list.firstOrNull { ext ->
+                            ext.id.equals(UBO_EXTENSION_ID, ignoreCase = true) ||
+                                ext.id.contains("ublock", ignoreCase = true)
+                        }
 
-                when {
-                    existingUbo != null && existingUbo.metaData.enabled -> {
-                        debugLog("uBlock Origin already installed and enabled: ${existingUbo.id}")
-                        _diagnostics.value = _diagnostics.value.copy(
-                            uboStatus = "Установлен и активен (${existingUbo.id})",
-                        )
-                    }
+                        when {
+                            existingUbo != null && existingUbo.metaData?.enabled == true -> {
+                                debugLog("uBlock Origin already installed and enabled: ${existingUbo.id}")
+                                _diagnostics.value = _diagnostics.value.copy(
+                                    uboStatus = "Установлен и активен (${existingUbo.id})",
+                                )
+                            }
 
-                    existingUbo != null -> {
-                        debugLog("uBlock Origin installed but disabled, enabling: ${existingUbo.id}")
-                        controller.enable(existingUbo, WebExtensionController.EnableSource.APP)
-                            .accept(
-                                { enabledExt ->
-                                    _diagnostics.value = _diagnostics.value.copy(
-                                        uboStatus = "Включён (${enabledExt?.id ?: existingUbo.id})",
+                            existingUbo != null -> {
+                                debugLog("uBlock Origin installed but disabled, enabling: ${existingUbo.id}")
+                                controller.enable(existingUbo, WebExtensionController.EnableSource.APP)
+                                    .accept(
+                                        { enabledExt ->
+                                            _diagnostics.value = _diagnostics.value.copy(
+                                                uboStatus = "Включён (${enabledExt?.id ?: existingUbo.id})",
+                                            )
+                                            refreshExtensions()
+                                        },
+                                        { error ->
+                                            debugLog("Failed to enable uBO: $error")
+                                            onUboFailure("Ошибка включения uBO")
+                                        },
                                     )
-                                    refreshExtensions()
-                                },
-                                { error ->
-                                    debugLog("Failed to enable uBO: $error")
-                                    onUboFailure("Ошибка включения uBO")
-                                },
-                            )
-                    }
+                            }
 
-                    !assetPresent -> {
-                        debugLog("Bundled ublock_origin.xpi is missing in assets")
+                            !assetPresent -> {
+                                debugLog("Bundled ublock_origin.xpi is missing in assets")
+                                onUboFailure("XPI-файл не найден в assets")
+                            }
+
+                            else -> {
+                                installBundledUbo(controller)
+                            }
+                        }
+                    } catch (t: Throwable) {
+                        debugLog("Error processing extension list: ${t.message}", t)
+                        onUboFailure("Ошибка проверки расширений")
+                    }
+                },
+                { error ->
+                    debugLog("webExtensionController.list() failed: $error")
+                    if (assetPresent) {
+                        installBundledUbo(controller)
+                    } else {
                         onUboFailure("XPI-файл не найден в assets")
                     }
-
-                    else -> {
-                        installBundledUbo(controller)
-                    }
-                }
-            },
-            { error ->
-                debugLog("webExtensionController.list() failed: $error")
-                if (assetPresent) {
-                    installBundledUbo(controller)
-                } else {
-                    onUboFailure("XPI-файл не найден в assets")
-                }
-            },
-        )
+                },
+            )
+        } catch (t: Throwable) {
+            debugLog("ensureUBlockInstalled failed: ${t.message}", t)
+            onUboFailure("Ошибка инициализации uBO")
+        }
     }
 
     private fun installBundledUbo(controller: WebExtensionController) {
@@ -186,7 +202,11 @@ class GeckoManager(private val appContext: Context) {
         val controller = _runtime?.webExtensionController ?: return
         controller.list().accept(
             { list ->
-                updateExtensionsList(list.orEmpty())
+                try {
+                    updateExtensionsList(list.orEmpty())
+                } catch (t: Throwable) {
+                    debugLog("updateExtensionsList failed: ${t.message}", t)
+                }
             },
             { error ->
                 debugLog("refreshExtensions failed: $error")
@@ -199,9 +219,9 @@ class GeckoManager(private val appContext: Context) {
             val meta = ext.metaData
             InstalledExtensionInfo(
                 id = ext.id,
-                name = meta.name ?: ext.id,
-                version = meta.version.ifBlank { "—" },
-                enabled = meta.enabled,
+                name = meta?.name ?: ext.id,
+                version = meta?.version?.ifBlank { "—" } ?: "—",
+                enabled = meta?.enabled ?: false,
             )
         }
         _diagnostics.value = _diagnostics.value.copy(extensions = mapped)
