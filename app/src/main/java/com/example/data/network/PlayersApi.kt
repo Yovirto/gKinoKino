@@ -28,8 +28,8 @@ class PlayersApi(
             .header("User-Agent", NetworkConfig.MOBILE_USER_AGENT)
             .header("Accept", "*/*")
             .header("Accept-Language", "ru-RU,ru;q=0.9")
-            .header("Origin", "https://fixtyflux.cfd")
-            .header("Referer", "https://fixtyflux.cfd/")
+            .header("Origin", NetworkConfig.PLAYER_ORIGIN)
+            .header("Referer", NetworkConfig.PLAYER_REFERER)
             .build()
 
         val bodyString = RetryExecutor.execute(delayFn = delayFn) {

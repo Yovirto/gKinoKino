@@ -8,6 +8,8 @@ import java.util.concurrent.TimeUnit
 object NetworkConfig {
     const val MOBILE_USER_AGENT =
         "Mozilla/5.0 (Linux; Android 13; RMX3370) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36"
+    const val PLAYER_ORIGIN = "https://fixtyflux.cfd"
+    const val PLAYER_REFERER = "https://fixtyflux.cfd/"
 
     val json: Json = Json {
         ignoreUnknownKeys = true

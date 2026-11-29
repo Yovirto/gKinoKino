@@ -58,6 +58,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.example.R
+import com.example.data.network.NetworkConfig
 import com.example.gecko.GeckoManager
 import com.example.ui.theme.KinoAccent
 import com.example.ui.theme.KinoBackground
@@ -174,7 +175,11 @@ fun PlayerScreen(
         }
 
         session.open(runtime)
-        session.loadUri(iframeUrl)
+        session.load(
+            GeckoSession.Loader()
+                .uri(iframeUrl)
+                .referrer(NetworkConfig.PLAYER_REFERER),
+        )
 
         onDispose {
             activity?.let { act ->
