@@ -1,0 +1,36 @@
+name: Android CI
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Fetch signed uBlock Origin XPI
+        run: bash tools/update-ublock.sh
+
+      - name: Build Debug APK & Run Unit Tests
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug testDebugUnitTest
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: KinoKino-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
